@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Überstundenkonto</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0077ba">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Narrow:wght@600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, quick, work tool — one-thumb use on a phone
+   IDEA: a factory time-clock card: stamped balance, punched week rows
+   PICTURE: the giant balance with a −40 … +80 gauge, buttons right under it
+   COLOUR/TYPE: white / near-black ink, signal orange for plus, cobalt for minus; Archivo 800
+   LAYOUT: one column, max 560px, gauge → buttons → this week → history */
+:root,:root[data-theme]{color-scheme:light;--bg:#ffffff;--ink:#0b2545;--mut:#5b6b82;--line:#d6e2f0;--card:#eef4fb;--plus:#0077ba;--minus:#4aa3d8;--warn:#b42318}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--plus);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.logo{display:block;width:100%;max-width:360px;height:auto;margin:4px 0 18px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:17px;font-weight:600;margin:0}
+#sync{font-size:13px;color:var(--mut)}
+.bal{margin:18px 0 6px;font-weight:800;font-size:clamp(72px,24vw,120px);line-height:.95;letter-spacing:-.03em}
+.bal small{font-size:.32em;font-weight:600;letter-spacing:0;margin-left:4px;color:var(--mut)}
+.bal.pos{color:var(--plus)}.bal.neg{color:var(--minus)}
+.gauge{position:relative;height:18px;border-radius:9px;background:var(--card);border:1px solid var(--line);overflow:hidden;margin-top:14px}
+.gauge i{position:absolute;top:0;bottom:0;transition:all .35s ease}
+.gauge .zero{left:33.333%;width:2px;background:var(--ink);opacity:.5}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:4px}
+.ticks span:nth-child(2){position:relative;left:-16.6%}
+#limitMsg{min-height:22px;font-size:14px;color:var(--mut);margin-top:6px}
+</style>
+<img src="logo.png" alt="Düchting Pumpen" class="logo">
+<div class="top"><h1>Überstundenkonto</h1><span id="sync">Lädt…</span></div>
+<div class="bal num" id="bal">0<small>h</small></div>
+<div class="gauge" aria-hidden="true"><i id="fill"></i><i class="zero"></i></div>
+<div class="ticks num"><span>−40</span><span>0</span><span>+80</span></div>
+<div id="limitMsg"></div>
+
+<style>
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.pad button{height:64px;border-radius:14px;border:0;font-weight:800;font-size:24px}
+.pad .p{background:var(--plus);color:#fff}
+.pad .m{background:#fff;color:var(--plus);border:2px solid var(--minus)}
+.pad button:active{transform:scale(.96)}
+.custom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;margin-top:10px}
+.custom input{height:48px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 12px;font-size:16px;width:100%}
+.custom button{height:48px;padding:0 18px;border-radius:12px;border:2px solid var(--ink);background:transparent;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:10px;font-size:14px;color:var(--mut)}
+.opts input{height:40px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 10px;font-size:16px}
+#err{color:var(--warn);font-size:14px;min-height:20px;margin-top:6px}
+</style>
+<div class="pad">
+  <button class="p" data-h="0.5">+½</button>
+  <button class="p" data-h="1">+1</button>
+  <button class="p" data-h="2">+2</button>
+  <button class="m" data-h="-0.5">−½</button>
+  <button class="m" data-h="-1">−1</button>
+  <button class="m" data-h="-2">−2</button>
+</div>
+<form class="custom" id="customForm">
+  <input id="cH" type="number" step="0.25" inputmode="decimal" placeholder="z. B. -2,5" aria-label="Stunden (Minus für Freizeit)">
+  <input id="cN" type="text" placeholder="Notiz (optional)" aria-label="Notiz" maxlength="80">
+  <button type="submit">Eintragen</button>
+</form>
+<div class="opts"><label for="cD">Datum</label><input id="cD" type="date"><span id="dHint"></span></div>
+<div id="err" role="alert"></div>
+
+<style>
+.week{margin-top:22px;border-top:2px solid var(--ink);padding-top:12px}
+h2{font-size:20px;margin:0 0 8px;font-weight:800}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--card);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:24px;font-weight:800}
+.stat span{font-size:13px;color:var(--mut)}
+.capbar{height:8px;border-radius:4px;background:var(--card);margin-top:10px;overflow:hidden}
+.capbar i{display:block;height:100%;background:var(--plus);transition:width .35s}
+.capnote{font-size:13px;color:var(--mut);margin-top:4px}
+</style>
+<section class="week">
+  <h2>Diese Woche</h2>
+  <div class="stats">
+    <div class="stat"><b class="num" id="wNet">0</b><span>Netto</span></div>
+    <div class="stat"><b class="num" id="wCred">0</b><span>Aufs Konto</span></div>
+    <div class="stat"><b class="num" id="wPaid">0</b><span>Ausgezahlt</span></div>
+  </div>
+  <div class="capbar"><i id="capFill" style="width:0"></i></div>
+  <div class="capnote" id="capNote">0 von 5 h Wochenlimit genutzt</div>
+</section>
+
+<style>
+.hist{margin-top:26px}
+.wk{border-top:1px solid var(--line);padding:12px 0}
+.wkh{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:15px}
+.wkh .num{color:var(--mut);font-weight:400;font-size:13px}
+.row{display:grid;grid-template-columns:4.5em 4em minmax(0,1fr) 44px;align-items:center;gap:6px;font-size:15px;min-height:44px}
+.row .d{color:var(--mut);font-size:13px}
+.row .h{font-weight:800;text-align:right}
+.row .h.p{color:var(--plus)}.row .h.m{color:var(--minus)}
+.row .n{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row button{width:44px;height:44px;border:0;background:transparent;color:var(--mut);font-size:20px;border-radius:10px}
+.row button.armed{background:var(--warn);color:#fff;font-size:13px;font-weight:600}
+.empty{color:var(--mut);font-size:15px;padding:16px 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,140%);background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;transition:transform .25s;max-width:calc(100% - 32px)}
+.toast.on{transform:translate(-50%,0)}
+.toast button{height:44px;border:0;border-radius:10px;padding:0 14px;background:var(--plus);color:#fff;font-weight:600}
+.rules{font-size:13px;color:var(--mut);margin-top:24px}
+</style>
+<section class="hist">
+  <h2>Verlauf</h2>
+  <div id="hist"><div class="empty">Noch keine Einträge. Tippe oben auf einen Knopf, wenn du länger arbeitest oder früher gehst.</div></div>
+</section>
+<style>
+.set{margin-top:26px;border-top:2px solid var(--ink);padding-top:12px}
+.set form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.set input[type=text]{height:48px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 12px;font-size:16px}
+.set button,.set label.btn{height:48px;padding:0 16px;border-radius:12px;border:2px solid var(--plus);background:#fff;color:var(--plus);font-weight:600;display:inline-flex;align-items:center;cursor:pointer}
+.bk{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.set p{font-size:14px;color:var(--mut);margin:6px 0}
+#sMsg{color:var(--plus);font-size:14px;min-height:20px}
+</style>
+<section class="set">
+  <h2>Einstellungen</h2>
+  <p>Anfangsstand: dein Kontostand, bevor du mit der App angefangen hast (zwischen −40 und +80).</p>
+  <form id="sForm"><input id="sIn" type="text" inputmode="decimal" aria-label="Anfangsstand in Stunden" placeholder="z. B. 12,5"><button type="submit">Speichern</button></form>
+  <div class="bk"><button type="button" id="exp">Sicherung speichern</button><label class="btn" for="imp">Sicherung laden</label><input id="imp" type="file" accept="application/json,.json" hidden></div>
+  <div id="sMsg" role="status"></div>
+  <p>Alles wird nur auf diesem Handy gespeichert. Mach ab und zu eine Sicherung, falls du das Handy wechselst.</p>
+</section>
+<p class="rules">Regeln: Pro Woche (Mo–So) werden Plus- und Minusstunden verrechnet. Bis zu +5 h kommen aufs Konto, alles darüber wird ausgezahlt. Minusstunden zählen immer voll. Das Konto bleibt zwischen −40 h und +80 h; Stunden über +80 werden ausgezahlt.</p>
+</div>
+<div class="toast" id="toast" aria-live="polite"><span id="toastT"></span><button id="undo">Rückgängig</button></div>
+
+<script>
+{
+const CAP=5, MIN=-40, MAX=80;
+const $=id=>document.getElementById(id);
+let entries=[], start=0, dirty=null, lastAdded=null, toastT=null;
+
+const fmt=h=>{const r=Math.round(h*100)/100;return (r>0?'+':r<0?'−':'')+Math.abs(r).toString().replace('.',',')};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const wkStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()};
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+
+function compute(list){
+  const by=new Map();
+  [...list].sort((a,b)=>a.t-b.t).forEach(e=>{const k=wkStart(e.t);if(!by.has(k))by.set(k,[]);by.get(k).push(e)});
+  let bal=start;const weeks=[];
+  [...by.keys()].sort((a,b)=>a-b).forEach(k=>{
+    const es=by.get(k), net=es.reduce((s,e)=>s+e.h,0);
+    let cred=net>0?Math.min(net,CAP):net, paid=net>0?net-cred:0, nb=bal+cred, lost=0;
+    if(nb>MAX){paid+=nb-MAX;cred-=nb-MAX;nb=MAX}
+    if(nb<MIN){lost=MIN-nb;cred+=lost;nb=MIN}
+    bal=nb;weeks.push({k,es,net,cred,paid,lost,bal});
+  });
+  return {bal,weeks};
+}
+
+function render(){
+  const {bal,weeks}=compute(entries);
+  const b=$('bal');b.innerHTML=esc(fmt(bal)||'0')+'<small>h</small>';
+  b.className='bal num'+(bal>0?' pos':bal<0?' neg':'');
+  const z=100/3, p=(bal-MIN)/(MAX-MIN)*100, f=$('fill');
+  f.style.left=Math.min(z,p)+'%';f.style.width=Math.abs(p-z)+'%';f.style.background=bal>=0?'var(--plus)':'var(--minus)';
+  $('limitMsg').textContent=bal>=MAX?'Konto ist voll – weitere Stunden werden ausgezahlt.':bal<=MIN?'Untergrenze −40 h erreicht – keine Minusstunden mehr möglich.':`${fmt(MAX-bal).replace('+','')} h Luft nach oben, ${fmt(bal-MIN).replace("+","")||"0"} h nach unten.`;
+  const cw=weeks.find(w=>w.k===wkStart(Date.now()))||{net:0,cred:0,paid:0};
+  $('wNet').textContent=fmt(cw.net)||'0';$('wCred').textContent=fmt(cw.cred)||'0';$('wPaid').textContent=fmt(cw.paid).replace('+','')||'0';
+  const used=Math.max(0,Math.min(cw.net,CAP));
+  $('capFill').style.width=used/CAP*100+'%';
+  $('capNote').textContent=cw.net>=CAP?`Wochenlimit erreicht – weitere Plusstunden diese Woche werden ausgezahlt.`:`${fmt(used).replace('+','')||'0'} von ${CAP} h Wochenlimit genutzt`;
+  const h=$('hist');
+  if(!weeks.length){h.innerHTML='<div class="empty">Noch keine Einträge. Tippe oben auf einen Knopf, wenn du länger arbeitest oder früher gehst.</div>';return}
+  h.innerHTML=weeks.slice().reverse().map(w=>{
+    const end=new Date(w.k);end.setDate(end.getDate()+6);
+    const lab=new Date(w.k).toLocaleDateString('de-DE',{day:'numeric',month:'short'})+' – '+end.toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric'});
+    const sum=`netto ${fmt(w.net)} · aufs Konto ${fmt(w.cred)||'0'}${w.paid?` · ausgezahlt ${fmt(w.paid).replace('+','')}`:''} · Stand ${fmt(w.bal)||'0'}`;
+    const rows=w.es.slice().reverse().map(e=>`<div class="row"><span class="d">${esc(new Date(e.t).toLocaleDateString('de-DE',{weekday:'short',day:'numeric'}))}</span><span class="h num ${e.h>0?'p':'m'}">${esc(fmt(e.h))}</span><span class="n">${esc(e.n||'')}</span><button data-del="${esc(e.id)}" aria-label="Eintrag löschen">×</button></div>`).join('');
+    return `<div class="wk"><div class="wkh"><span>${esc(lab)}</span></div><div class="wkh"><span class="num">${esc(sum)}</span></div>${rows}</div>`;
+  }).join('');
+}
+
+function setSync(t){$('sync').textContent=t}
+function persist(){
+  try{localStorage.setItem('ot-data',JSON.stringify({v:2,start,entries}));setSync('Gespeichert')}
+  catch(e){setSync('Nicht gespeichert!')}
+}
+
+function add(h,note,dateStr){
+  $('err').textContent='';
+  if(!isFinite(h)||h===0){$('err').textContent='Gib eine Stundenzahl ein, z. B. 1,5 oder -2.';return}
+  if(Math.abs(h)>24){$('err').textContent='Das ist mehr als ein Tag – bitte Zahl prüfen.';return}
+  const today=ymd(new Date());
+  let t=Date.now();
+  if(dateStr&&dateStr!==today){const [y,m,d]=dateStr.split('-').map(Number);t=new Date(y,m-1,d,12).getTime()}
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t,h,n:note||''};
+  const next=[...entries,e];
+  if(compute(next).weeks.some(w=>w.lost>0)){
+    const room=compute(entries).bal-MIN;
+    $('err').textContent=`Damit würde das Konto unter −40 h fallen. Du kannst gerade höchstens ${fmt(room).replace('+','')} h abbauen.`;return;
+  }
+  entries=next;lastAdded=e.id;render();persist();
+  showToast(`${fmt(h)} h eingetragen`);
+}
+
+function showToast(t){$('toastT').textContent=t;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),4000)}
+
+document.querySelector('.pad').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)add(Number(b.dataset.h),'',$('cD').value)});
+$('customForm').addEventListener('submit',ev=>{ev.preventDefault();const v=Number(String($('cH').value).replace(',','.'));add(v,$('cN').value.trim(),$('cD').value);if(!$('err').textContent){$('cH').value='';$('cN').value=''}});
+$('undo').addEventListener('click',()=>{if(!lastAdded)return;entries=entries.filter(e=>e.id!==lastAdded);lastAdded=null;$('toast').classList.remove('on');render();persist()});
+$('hist').addEventListener('click',ev=>{
+  const b=ev.target.closest('button[data-del]');if(!b)return;
+  if(!b.classList.contains('armed')){document.querySelectorAll('.armed').forEach(x=>{x.classList.remove('armed');x.textContent='×'});b.classList.add('armed');b.textContent='Löschen';return}
+  const id=b.dataset.del;entries=entries.filter(e=>e.id!==id);render();persist();
+});
+const dIn=$('cD');dIn.value=ymd(new Date());dIn.max=dIn.value;
+dIn.addEventListener('change',()=>{$('dHint').textContent=dIn.value!==ymd(new Date())?'Einträge gehen auf diesen Tag':''});
+
+function clean(list){return Array.isArray(list)?list.filter(e=>e&&typeof e.h==='number'&&typeof e.t==='number').map(e=>({id:String(e.id||e.t),t:e.t,h:e.h,n:String(e.n||'')})):[]}
+function clampStart(v){v=Number(v);return isFinite(v)?Math.max(MIN,Math.min(MAX,Math.round(v*100)/100)):0}
+function load(){try{const d=JSON.parse(localStorage.getItem('ot-data')||'{}');start=clampStart(d.start||0);entries=clean(d.entries)}catch(e){start=0;entries=[]}}
+load();$('sIn').value=String(start).replace('.',',');render();setSync('Auf dem Handy');
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+$('sForm').addEventListener('submit',ev=>{ev.preventDefault();const v=Number(String($('sIn').value).replace(',','.'));if(!isFinite(v)){$('sMsg').textContent='Bitte eine Zahl eingeben.';return}start=clampStart(v);$('sIn').value=String(start).replace('.',',');persist();render();$('sMsg').textContent='Anfangsstand gespeichert.'});
+$('exp').addEventListener('click',()=>{const blob=new Blob([JSON.stringify({v:2,start,entries},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ueberstunden-sicherung-'+ymd(new Date())+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);$('sMsg').textContent='Sicherung heruntergeladen.'});
+$('imp').addEventListener('change',async ev=>{const f=ev.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());const es=clean(d.entries);if(!Array.isArray(d.entries))throw 0;start=clampStart(d.start||0);entries=es;persist();render();$('sIn').value=String(start).replace('.',',');$('sMsg').textContent=`Sicherung geladen: ${es.length} Einträge.`}catch(e){$('sMsg').textContent='Diese Datei ist keine gültige Sicherung.'}ev.target.value=''});
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
