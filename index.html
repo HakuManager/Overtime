@@ -54,6 +54,10 @@ h1{font-size:17px;font-weight:600;margin:0}
 <style>
 .pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
 .pad button{height:64px;border-radius:14px;border:0;font-weight:800;font-size:24px}
+.pad .sa{grid-column:1/-1;background:var(--ink);color:#fff;font-size:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2}
+.pad .sa small{font-size:12px;font-weight:400;opacity:.8}
+.satchk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);margin-top:8px;min-height:44px}.satchk input{width:22px;height:22px;accent-color:var(--plus)}
+.tag{display:inline-block;font-size:11px;font-weight:600;background:var(--ink);color:#fff;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .pad .p{background:var(--plus);color:#fff}
 .pad .m{background:#fff;color:var(--plus);border:2px solid var(--minus)}
 .pad button:active{transform:scale(.96)}
@@ -71,12 +75,14 @@ h1{font-size:17px;font-weight:600;margin:0}
   <button class="m" data-h="-0.5">−½</button>
   <button class="m" data-h="-1">−1</button>
   <button class="m" data-h="-2">−2</button>
+  <button class="sa" data-h="6" data-s="1">+6 Samstag <small>außerhalb Wochenlimit</small></button>
 </div>
 <form class="custom" id="customForm">
   <input id="cH" type="number" step="0.25" inputmode="decimal" placeholder="z. B. -2,5" aria-label="Stunden (Minus für Freizeit)">
   <input id="cN" type="text" placeholder="Notiz (optional)" aria-label="Notiz" maxlength="80">
   <button type="submit">Eintragen</button>
 </form>
+<label class="satchk"><input type="checkbox" id="cS"> Samstagsstunden (zählen nicht zum 5-h-Wochenlimit)</label>
 <div class="opts"><label for="cD">Datum</label><input id="cD" type="date"><span id="dHint"></span></div>
 <div id="err" role="alert"></div>
 
@@ -141,7 +147,7 @@ h2{font-size:20px;margin:0 0 8px;font-weight:800}
   <div id="sMsg" role="status"></div>
   <p>Alles wird nur auf diesem Handy gespeichert. Mach ab und zu eine Sicherung, falls du das Handy wechselst.</p>
 </section>
-<p class="rules">Regeln: Pro Woche (Mo–So) werden Plus- und Minusstunden verrechnet. Bis zu +5 h kommen aufs Konto, alles darüber wird ausgezahlt. Minusstunden zählen immer voll. Das Konto bleibt zwischen −40 h und +80 h; Stunden über +80 werden ausgezahlt.</p>
+<p class="rules">Regeln: Pro Woche (Mo–So) werden Plus- und Minusstunden verrechnet. Bis zu +5 h kommen aufs Konto, alles darüber wird ausgezahlt. Samstagsstunden gehen am Wochenlimit vorbei und kommen voll aufs Konto. Minusstunden zählen immer voll. Das Konto bleibt zwischen −40 h und +80 h; Stunden über +80 werden ausgezahlt.</p>
 </div>
 <div class="toast" id="toast" aria-live="polite"><span id="toastT"></span><button id="undo">Rückgängig</button></div>
 
@@ -161,11 +167,11 @@ function compute(list){
   [...list].sort((a,b)=>a.t-b.t).forEach(e=>{const k=wkStart(e.t);if(!by.has(k))by.set(k,[]);by.get(k).push(e)});
   let bal=start;const weeks=[];
   [...by.keys()].sort((a,b)=>a-b).forEach(k=>{
-    const es=by.get(k), net=es.reduce((s,e)=>s+e.h,0);
-    let cred=net>0?Math.min(net,CAP):net, paid=net>0?net-cred:0, nb=bal+cred, lost=0;
+    const es=by.get(k), net=es.reduce((s,e)=>s+e.h,0), sat=es.filter(e=>e.s).reduce((s,e)=>s+e.h,0), nnet=net-sat;
+    let cred=(nnet>0?Math.min(nnet,CAP):nnet)+sat, paid=nnet>0?nnet-Math.min(nnet,CAP):0, nb=bal+cred, lost=0;
     if(nb>MAX){paid+=nb-MAX;cred-=nb-MAX;nb=MAX}
     if(nb<MIN){lost=MIN-nb;cred+=lost;nb=MIN}
-    bal=nb;weeks.push({k,es,net,cred,paid,lost,bal});
+    bal=nb;weeks.push({k,es,net,nnet,sat,cred,paid,lost,bal});
   });
   return {bal,weeks};
 }
@@ -177,18 +183,18 @@ function render(){
   const z=100/3, p=(bal-MIN)/(MAX-MIN)*100, f=$('fill');
   f.style.left=Math.min(z,p)+'%';f.style.width=Math.abs(p-z)+'%';f.style.background=bal>=0?'var(--plus)':'var(--minus)';
   $('limitMsg').textContent=bal>=MAX?'Konto ist voll – weitere Stunden werden ausgezahlt.':bal<=MIN?'Untergrenze −40 h erreicht – keine Minusstunden mehr möglich.':`${fmt(MAX-bal).replace('+','')} h Luft nach oben, ${fmt(bal-MIN).replace("+","")||"0"} h nach unten.`;
-  const cw=weeks.find(w=>w.k===wkStart(Date.now()))||{net:0,cred:0,paid:0};
+  const cw=weeks.find(w=>w.k===wkStart(Date.now()))||{net:0,nnet:0,cred:0,paid:0};
   $('wNet').textContent=fmt(cw.net)||'0';$('wCred').textContent=fmt(cw.cred)||'0';$('wPaid').textContent=fmt(cw.paid).replace('+','')||'0';
-  const used=Math.max(0,Math.min(cw.net,CAP));
+  const used=Math.max(0,Math.min(cw.nnet,CAP));
   $('capFill').style.width=used/CAP*100+'%';
-  $('capNote').textContent=cw.net>=CAP?`Wochenlimit erreicht – weitere Plusstunden diese Woche werden ausgezahlt.`:`${fmt(used).replace('+','')||'0'} von ${CAP} h Wochenlimit genutzt`;
+  $('capNote').textContent=cw.nnet>=CAP?`Wochenlimit erreicht – weitere Plusstunden diese Woche werden ausgezahlt.`:`${fmt(used).replace('+','')||'0'} von ${CAP} h Wochenlimit genutzt`;
   const h=$('hist');
   if(!weeks.length){h.innerHTML='<div class="empty">Noch keine Einträge. Tippe oben auf einen Knopf, wenn du länger arbeitest oder früher gehst.</div>';return}
   h.innerHTML=weeks.slice().reverse().map(w=>{
     const end=new Date(w.k);end.setDate(end.getDate()+6);
     const lab=new Date(w.k).toLocaleDateString('de-DE',{day:'numeric',month:'short'})+' – '+end.toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric'});
-    const sum=`netto ${fmt(w.net)} · aufs Konto ${fmt(w.cred)||'0'}${w.paid?` · ausgezahlt ${fmt(w.paid).replace('+','')}`:''} · Stand ${fmt(w.bal)||'0'}`;
-    const rows=w.es.slice().reverse().map(e=>`<div class="row"><span class="d">${esc(new Date(e.t).toLocaleDateString('de-DE',{weekday:'short',day:'numeric'}))}</span><span class="h num ${e.h>0?'p':'m'}">${esc(fmt(e.h))}</span><span class="n">${esc(e.n||'')}</span><button data-del="${esc(e.id)}" aria-label="Eintrag löschen">×</button></div>`).join('');
+    const sum=`netto ${fmt(w.net)} ${w.sat?` · davon Samstag ${fmt(w.sat)}`:''} · aufs Konto ${fmt(w.cred)||'0'}${w.paid?` · ausgezahlt ${fmt(w.paid).replace('+','')}`:''} · Stand ${fmt(w.bal)||'0'}`;
+    const rows=w.es.slice().reverse().map(e=>`<div class="row"><span class="d">${esc(new Date(e.t).toLocaleDateString('de-DE',{weekday:'short',day:'numeric'}))}</span><span class="h num ${e.h>0?'p':'m'}">${esc(fmt(e.h))}</span><span class="n">${e.s?'<span class="tag">Sa</span>':''}${esc(e.n||'')}</span><button data-del="${esc(e.id)}" aria-label="Eintrag löschen">×</button></div>`).join('');
     return `<div class="wk"><div class="wkh"><span>${esc(lab)}</span></div><div class="wkh"><span class="num">${esc(sum)}</span></div>${rows}</div>`;
   }).join('');
 }
@@ -199,14 +205,14 @@ function persist(){
   catch(e){setSync('Nicht gespeichert!')}
 }
 
-function add(h,note,dateStr){
+function add(h,note,dateStr,sat){
   $('err').textContent='';
   if(!isFinite(h)||h===0){$('err').textContent='Gib eine Stundenzahl ein, z. B. 1,5 oder -2.';return}
   if(Math.abs(h)>24){$('err').textContent='Das ist mehr als ein Tag – bitte Zahl prüfen.';return}
   const today=ymd(new Date());
   let t=Date.now();
   if(dateStr&&dateStr!==today){const [y,m,d]=dateStr.split('-').map(Number);t=new Date(y,m-1,d,12).getTime()}
-  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t,h,n:note||''};
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),t,h,n:note||''};if(sat&&h>0)e.s=1;
   const next=[...entries,e];
   if(compute(next).weeks.some(w=>w.lost>0)){
     const room=compute(entries).bal-MIN;
@@ -218,8 +224,8 @@ function add(h,note,dateStr){
 
 function showToast(t){$('toastT').textContent=t;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),4000)}
 
-document.querySelector('.pad').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)add(Number(b.dataset.h),'',$('cD').value)});
-$('customForm').addEventListener('submit',ev=>{ev.preventDefault();const v=Number(String($('cH').value).replace(',','.'));add(v,$('cN').value.trim(),$('cD').value);if(!$('err').textContent){$('cH').value='';$('cN').value=''}});
+document.querySelector('.pad').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)add(Number(b.dataset.h),b.dataset.s?'Samstag':'',$('cD').value,!!b.dataset.s)});
+$('customForm').addEventListener('submit',ev=>{ev.preventDefault();const v=Number(String($('cH').value).replace(',','.'));add(v,$('cN').value.trim(),$('cD').value,$('cS').checked);if(!$('err').textContent){$('cH').value='';$('cN').value='';$('cS').checked=false}});
 $('undo').addEventListener('click',()=>{if(!lastAdded)return;entries=entries.filter(e=>e.id!==lastAdded);lastAdded=null;$('toast').classList.remove('on');render();persist()});
 $('hist').addEventListener('click',ev=>{
   const b=ev.target.closest('button[data-del]');if(!b)return;
@@ -229,7 +235,7 @@ $('hist').addEventListener('click',ev=>{
 const dIn=$('cD');dIn.value=ymd(new Date());dIn.max=dIn.value;
 dIn.addEventListener('change',()=>{$('dHint').textContent=dIn.value!==ymd(new Date())?'Einträge gehen auf diesen Tag':''});
 
-function clean(list){return Array.isArray(list)?list.filter(e=>e&&typeof e.h==='number'&&typeof e.t==='number').map(e=>({id:String(e.id||e.t),t:e.t,h:e.h,n:String(e.n||'')})):[]}
+function clean(list){return Array.isArray(list)?list.filter(e=>e&&typeof e.h==='number'&&typeof e.t==='number').map(e=>{const o={id:String(e.id||e.t),t:e.t,h:e.h,n:String(e.n||'')};if(e.s)o.s=1;return o}):[]}
 function clampStart(v){v=Number(v);return isFinite(v)?Math.max(MIN,Math.min(MAX,Math.round(v*100)/100)):0}
 function load(){try{const d=JSON.parse(localStorage.getItem('ot-data')||'{}');start=clampStart(d.start||0);entries=clean(d.entries)}catch(e){start=0;entries=[]}}
 load();$('sIn').value=String(start).replace('.',',');render();setSync('Auf dem Handy');
